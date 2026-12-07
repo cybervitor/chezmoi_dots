@@ -30,3 +30,5 @@
 	smudge = git-lfs smudge -- %f
 [safe]
 	directory = /home/cybervitor/Projects/CSTAF/sigtaf/sigtaf-backend
+[credential]
+	helper = store
