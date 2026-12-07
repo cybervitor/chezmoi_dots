@@ -56,6 +56,8 @@ source $ZDOTDIR/scripts/notebook
 source $ZDOTDIR/scripts/silent-update-grub
 source $ZDOTDIR/scripts/start-sigtaf
 source $ZDOTDIR/scripts/update-llama-cpp
+source $ZDOTDIR/scripts/update-odin
+source $ZDOTDIR/scripts/update-ols
 source $ZDOTDIR/scripts/update-opencode
 source $ZDOTDIR/scripts/update-orcaslicer
 

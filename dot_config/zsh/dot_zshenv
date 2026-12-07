@@ -59,7 +59,6 @@ path=(
   "$CARGO_HOME/bin"
   "$GOPATH/bin"
   "$BUN_INSTALL/bin"
-  "$HOME/src/Odin"
   $path
 )
 export PATH

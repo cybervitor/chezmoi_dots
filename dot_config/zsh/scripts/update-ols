@@ -1,0 +1,43 @@
+#!/usr/bin/env zsh
+
+up-ols() {
+	local repo="$HOME/.local/gits/gamedev/ols"
+	local odin_repo="$HOME/.local/gits/gamedev/Odin"
+	local bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
+
+	echo "Updating ols ..."
+	(
+		builtin cd -q "$repo" || exit 1
+
+		if ! command -v odin > /dev/null 2>&1; then
+			if [[ -x "$odin_repo/odin" ]]; then
+				export PATH="$odin_repo:$PATH"
+			else
+				echo "Error: odin not found on PATH or at $odin_repo/odin. Run up-odin first." >&2
+				exit 1
+			fi
+		fi
+
+		if ! git pull --ff-only; then
+			echo "Git pull failed. Aborting build." >&2
+			exit 1
+		fi
+
+		echo "Building ols ..."
+		if ! ./build.sh; then
+			echo "ols build failed." >&2
+			exit 1
+		fi
+
+		echo "Building odinfmt ..."
+		if ! ./odinfmt.sh; then
+			echo "odinfmt build failed." >&2
+			exit 1
+		fi
+
+		mkdir -p "$bin_dir"
+		ln -sfn "$repo/ols" "$bin_dir/ols"
+		ln -sfn "$repo/odinfmt" "$bin_dir/odinfmt"
+		echo "Done! $(./ols version)"
+	)
+}

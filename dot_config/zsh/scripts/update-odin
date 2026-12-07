@@ -1,0 +1,26 @@
+#!/usr/bin/env zsh
+
+up-odin() {
+	local mode=${1:-release-native} # debug | release | release-native | nightly
+	local repo="$HOME/.local/gits/gamedev/Odin"
+	local bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
+
+	echo "Updating Odin ($mode) ..."
+	(
+		builtin cd -q "$repo" || exit 1
+
+		if ! git pull --ff-only; then
+			echo "Git pull failed. Aborting build." >&2
+			exit 1
+		fi
+
+		if ! ./build_odin.sh "$mode"; then
+			echo "Odin build failed." >&2
+			exit 1
+		fi
+
+		mkdir -p "$bin_dir"
+		ln -sfn "$repo/odin" "$bin_dir/odin"
+		echo "Done! $(./odin version)"
+	)
+}

@@ -53,10 +53,24 @@ hl.monitor({
 })
 {{- else }}
 hl.monitor({
-    output      =   "desc:LG Electronics LG ULTRAGEAR 509NTDVM2162",
-    mode        =   "2560x1440@239.97Hz",
-    position    =   "0x0",
-    scale       =   "1"
+    output       = "desc:LG Electronics LG ULTRAGEAR 509NTDVM2162",
+    mode         = "2560x1440@239.97Hz",
+    position     = "0x0",
+    scale        = 1,
+    bitdepth     = 10,
+    cm           = "dcip3",
+    supports_hdr = -1,
+    vrr          = 2,
+})
+hl.config({
+    render = {
+        direct_scanout = 2, -- 2 = auto, (bypasses compositor shaders in fullscreen games for lower latency)
+        send_content_type = false, -- (Bypasses sending DRM content-type via firmware , since we're not switching to HDR)
+        cm_sdr_eotf       = "gamma22", -- keeps dark grays deep and matched to the panel
+    },
+    cursor = {
+        min_refresh_rate = 48, -- Matches the 27GR83Q-B's 48Hz FreeSync floor (default is 24)
+    },
 })
 {{- end }}
 
