@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export DOCKER_CONFIG="${DOCKER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/docker}"
+
+REPO_DIR="${HOME}/.local/gits/DesktopEditors"
+INSTALL_DIR="${HOME}/.local/opt/euro-office"
+STAGE_DIR="${INSTALL_DIR}.new"
+BACKUP_DIR="${INSTALL_DIR}.old"
+ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/update-euro-office.lock"
+BUILDER_NAME="desktop-editors"
+
+FORCE=0
+for arg in "$@"; do
+	case "$arg" in
+	-f | --force) FORCE=1 ;;
+	-h | --help)
+		echo "Usage: $(basename "$0") [--force]"
+		echo "  --force      Rebuild even if the installed git revision is up to date"
+		echo "  KEEP_CACHE=1 Preserve BuildKit container and .docker-cache on exit"
+		exit 0
+		;;
+	*)
+		echo "Unknown option: $arg" >&2
+		exit 1
+		;;
+	esac
+done
+
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+	echo "Error: Another Euro-Office update is already running." >&2
+	exit 1
+fi
+
+# Recover interrupted previous swap before touching BACKUP_DIR
+if [ ! -e "$INSTALL_DIR" ] && [ -d "$BACKUP_DIR" ]; then
+	echo "==> Restoring interrupted installation from $BACKUP_DIR..."
+	mv "$BACKUP_DIR" "$INSTALL_DIR"
+fi
+
+cleanup() {
+	local rc=$?
+	rm -rf "$STAGE_DIR"
+	if [ ! -e "$INSTALL_DIR" ] && [ -d "$BACKUP_DIR" ]; then
+		mv "$BACKUP_DIR" "$INSTALL_DIR" || true
+	fi
+	if [ "${KEEP_CACHE:-0}" != "1" ]; then
+		docker buildx rm --force "$BUILDER_NAME" >/dev/null 2>&1 || true
+		rm -rf \
+			"$REPO_DIR/build/.docker-cache" \
+			"$REPO_DIR/build/deploy" \
+			"$REPO_DIR/build/core-wasm-package" \
+			"$REPO_DIR/build/linux/.docker-cache" \
+			"$REPO_DIR/build/linux/deploy" \
+			"$REPO_DIR/build/linux/core-package"
+	fi
+	exit "$rc"
+}
+trap cleanup EXIT
+
+is_app_running() {
+	pgrep -u "$UID" -f "^${INSTALL_DIR}/(DesktopEditors|editors_helper)" >/dev/null 2>&1
+}
+
+compute_revision() {
+	printf 'DesktopEditors=%s %s\n' \
+		"$(git -C "$REPO_DIR" rev-parse HEAD)" \
+		"$(git -C "$REPO_DIR" submodule foreach --quiet 'echo $name=$(git rev-parse HEAD)' | tr '\n' ' ')"
+}
+
+if [ ! -d "$REPO_DIR/.git" ]; then
+	echo "Error: Repository not found at $REPO_DIR" >&2
+	exit 1
+fi
+
+if [ ! -t 0 ] && is_app_running; then
+	echo "Error: Euro-Office is running; aborting unattended update." >&2
+	exit 1
+fi
+
+if [ -n "$(git -C "$REPO_DIR" status --porcelain --ignore-submodules=none)" ]; then
+	echo "Error: $REPO_DIR (or a submodule) has uncommitted/untracked changes." >&2
+	echo "Clean it first; dirty core checkouts force a multi-hour source build." >&2
+	exit 1
+fi
+
+echo "==> Pulling repository and syncing submodules..."
+git -C "$REPO_DIR" pull --ff-only
+git -C "$REPO_DIR" submodule sync --recursive
+git -C "$REPO_DIR" submodule update --init --recursive
+
+NEW_REV="$(compute_revision)"
+OLD_REV=""
+if [ -f "$INSTALL_DIR/.build-revision" ]; then
+	OLD_REV="$(cat "$INSTALL_DIR/.build-revision")"
+fi
+
+VERSION="$(tr -d '[:space:]' <"$REPO_DIR/VERSION.txt")"
+if [ "$FORCE" -eq 0 ] && [ -x "$INSTALL_DIR/DesktopEditors" ] && [ "$NEW_REV" = "$OLD_REV" ]; then
+	echo "==> Already up to date (version $VERSION). Pass --force to rebuild."
+	exit 0
+fi
+
+if ! docker info >/dev/null 2>&1; then
+	echo "Error: Docker daemon is not reachable." >&2
+	exit 1
+fi
+
+echo "==> Ensuring isolated buildx builder '$BUILDER_NAME'..."
+if ! docker buildx inspect "$BUILDER_NAME" >/dev/null 2>&1; then
+	docker buildx create --name "$BUILDER_NAME" --driver docker-container >/dev/null
+fi
+
+echo "==> Building Euro-Office DesktopEditors ($VERSION)..."
+(
+	cd "$REPO_DIR/build/linux"
+	export BUILDX_BUILDER="$BUILDER_NAME"
+	export BUILDX_BAKE_ENTITLEMENTS_FS=0
+	export EO_CORE_CACHE="${EO_CORE_CACHE:-auto}"
+	./build.sh --no-package
+)
+
+BUILD_OUT="$REPO_DIR/build/linux/deploy/desktopeditors"
+if [ ! -x "$BUILD_OUT/DesktopEditors" ]; then
+	echo "Error: Expected built binary at $BUILD_OUT/DesktopEditors" >&2
+	exit 1
+fi
+
+cat >"$BUILD_OUT/start_desktop.sh" <<'EOF'
+#!/bin/sh
+APP_PATH="$(cd "$(dirname "$0")" && pwd)"
+export LD_LIBRARY_PATH="$APP_PATH:$APP_PATH/converter${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_PRELOAD="$APP_PATH/libcef.so"
+exec "$APP_PATH/DesktopEditors" "$@"
+EOF
+chmod +x "$BUILD_OUT/start_desktop.sh"
+printf '%s\n' "$NEW_REV" >"$BUILD_OUT/.build-revision"
+
+while is_app_running; do
+	echo "Euro-Office is currently running."
+	if [ -t 0 ]; then
+		read -r -p "Close it and press Enter to install (or Ctrl+C to abort)... " _
+	else
+		echo "Error: Euro-Office is running; cannot swap installation." >&2
+		exit 1
+	fi
+done
+
+echo "==> Installing to $INSTALL_DIR..."
+mkdir -p "$(dirname "$INSTALL_DIR")"
+rm -rf "$STAGE_DIR" "$BACKUP_DIR"
+
+mv "$BUILD_OUT" "$STAGE_DIR"
+if [ -e "$INSTALL_DIR" ]; then
+	mv "$INSTALL_DIR" "$BACKUP_DIR"
+fi
+mv "$STAGE_DIR" "$INSTALL_DIR"
+rm -rf "$BACKUP_DIR"
+
+echo "==> Refreshing icons..."
+for sz in 16x16 24x24 32x32 48x48 64x64 128x128 256x256; do
+	src_icon="$REPO_DIR/desktop-apps/package/common/linux/icons-eo/$sz.png"
+	if [ -f "$src_icon" ]; then
+		mkdir -p "$ICON_DIR/$sz/apps"
+		cp "$src_icon" "$ICON_DIR/$sz/apps/euro-office-desktopeditors.png"
+	fi
+done
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+	gtk-update-icon-cache -f -t "$ICON_DIR" >/dev/null 2>&1 || true
+fi
+
+echo "==> Update complete (version $VERSION)."

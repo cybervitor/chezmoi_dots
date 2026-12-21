@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+docs_dir="$HOME/Documents"
+
+case "${1:-}" in
+  "")
+    target="$docs_dir/notes.md"
+    ;;
+  work)
+    target="$docs_dir/Work/work_notes.md"
+    ;;
+  cert)
+    target="$docs_dir/Personal/Certification/certification_notes.md"
+    ;;
+  personal)
+    target="$docs_dir/Personal/personal_notes.md"
+    ;;
+  *)
+    echo "Invalid option: $1, choose a valid one (work | cert | personal) or leave empty for general notes" >&2
+    exit 1
+    ;;
+esac
+
+exec micro "$target"

@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="${HOME}/.local/gits/logseq-og"
+INSTALL_ROOT="/opt/logseq-og"
+INSTALL_DIR="${INSTALL_ROOT}/current"
+STAGE_DIR="${INSTALL_ROOT}/current.new"
+BACKUP_DIR="${INSTALL_ROOT}/current.old"
+ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/update-logseq-og.lock"
+
+FORCE=0
+CLEAN=0
+BUILD_ONLY=0
+DID_BUILD=0
+for arg in "$@"; do
+	case "$arg" in
+	-f | --force) FORCE=1 ;;
+	--clean) CLEAN=1 ;;
+	--build-only) BUILD_ONLY=1 ;;
+	-h | --help)
+		echo "Usage: $(basename "$0") [--force] [--clean] [--build-only]"
+		echo "  --force       Rebuild even if the installed git revision is up to date"
+		echo "  --clean       Remove cached node_modules and ClojureScript caches before building"
+		echo "  --build-only  Build unpacked Electron bundle in repo without installing to $INSTALL_ROOT"
+		exit 0
+		;;
+	*)
+		echo "Unknown option: $arg" >&2
+		exit 1
+		;;
+	esac
+done
+
+for cmd in git node yarn clojure bwrap pgrep flock; do
+	if ! command -v "$cmd" >/dev/null 2>&1; then
+		echo "Error: Required tool '$cmd' not found on PATH." >&2
+		exit 1
+	fi
+done
+
+if [ -x /usr/lib/jvm/java-17-openjdk/bin/java ]; then
+	export JAVA_HOME="/usr/lib/jvm/java-17-openjdk"
+	export PATH="${JAVA_HOME}/bin:${PATH}"
+fi
+
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+	echo "Error: Another Logseq OG update is already running." >&2
+	exit 1
+fi
+
+# Recover interrupted previous swap before touching BACKUP_DIR
+if [ "$BUILD_ONLY" -eq 0 ] && [ ! -e "$INSTALL_DIR" ] && [ -d "$BACKUP_DIR" ]; then
+	echo "==> Restoring interrupted installation from $BACKUP_DIR..."
+	mv "$BACKUP_DIR" "$INSTALL_DIR"
+fi
+
+cleanup() {
+	local rc=$?
+	if [ "$BUILD_ONLY" -eq 0 ]; then
+		rm -rf "$STAGE_DIR" 2>/dev/null || true
+		if [ ! -e "$INSTALL_DIR" ] && [ -d "$BACKUP_DIR" ]; then
+			mv "$BACKUP_DIR" "$INSTALL_DIR" || true
+		fi
+		if [ "$DID_BUILD" -eq 1 ]; then
+			rm -rf "$REPO_DIR/static/out" 2>/dev/null || true
+		fi
+	fi
+	exit "$rc"
+}
+trap cleanup EXIT
+
+is_app_running() {
+	pgrep -u "$UID" -f "(^${INSTALL_DIR}|^/opt/logseq-og)/Logseq-OG" >/dev/null 2>&1
+}
+
+if [ ! -d "$REPO_DIR/.git" ]; then
+	echo "Error: Repository not found at $REPO_DIR" >&2
+	exit 1
+fi
+
+if [ "$BUILD_ONLY" -eq 0 ]; then
+	if [ ! -d "$INSTALL_ROOT" ] || [ ! -w "$INSTALL_ROOT" ]; then
+		echo "Error: $INSTALL_ROOT does not exist or is not writable by $USER." >&2
+		echo "Run once:" >&2
+		echo "  sudo mkdir -p $INSTALL_ROOT && sudo chown $USER:$(id -gn) $INSTALL_ROOT" >&2
+		exit 1
+	fi
+
+	if [ ! -t 0 ] && is_app_running; then
+		echo "Error: Logseq OG is running; aborting unattended update." >&2
+		exit 1
+	fi
+fi
+
+if [ -n "$(git -C "$REPO_DIR" status --porcelain)" ]; then
+	echo "Error: $REPO_DIR has uncommitted/untracked changes." >&2
+	echo "Clean it first before running an automated update." >&2
+	exit 1
+fi
+
+echo "==> Pulling Logseq OG repository..."
+git -C "$REPO_DIR" pull --ff-only
+
+NEW_REV="$(git -C "$REPO_DIR" rev-parse HEAD)"
+OLD_REV=""
+if [ -f "$INSTALL_DIR/.build-revision" ]; then
+	OLD_REV="$(cat "$INSTALL_DIR/.build-revision")"
+fi
+
+APP_VERSION="$(node -e '
+const fs = require("fs");
+const m = fs.readFileSync(process.argv[1], "utf8").match(/\(defonce version "(.*?)"\)/);
+if (!m) process.exit(1);
+console.log(m[1]);
+' "$REPO_DIR/src/main/frontend/version.cljs")"
+
+if [ "$BUILD_ONLY" -eq 0 ] && [ "$FORCE" -eq 0 ] && [ -x "$INSTALL_DIR/Logseq-OG" ] && [ "$NEW_REV" = "$OLD_REV" ]; then
+	echo "==> Already up to date (version $APP_VERSION, commit ${NEW_REV:0:8}). Pass --force to rebuild."
+	exit 0
+fi
+
+if [ "$CLEAN" -eq 1 ]; then
+	echo "==> Cleaning dependency and ClojureScript caches..."
+	rm -rf \
+		"$REPO_DIR/node_modules" \
+		"$REPO_DIR/static/node_modules" \
+		"$REPO_DIR/tldraw/node_modules" \
+		"$REPO_DIR/packages/amplify/node_modules" \
+		"$REPO_DIR/.shadow-cljs" \
+		"$REPO_DIR/.cpcache" \
+		"$REPO_DIR/static/out"
+fi
+
+DID_BUILD=1
+echo "==> Building Logseq OG ($APP_VERSION @ ${NEW_REV:0:8})..."
+(
+	cd "$REPO_DIR"
+	export ENABLE_PLUGINS=true
+	export ENABLE_FILE_SYNC_PRODUCTION=true
+
+	yarn install --frozen-lockfile
+	yarn gulp:build
+	yarn cljs:release-electron
+
+	node -e '
+const fs = require("fs");
+const pkgPath = "static/package.json";
+const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+pkg.version = process.argv[1];
+fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+fs.writeFileSync("static/VERSION", process.argv[1] + "\n");
+' "$APP_VERSION"
+
+	cd "$REPO_DIR/static"
+	rm -rf out
+	yarn install --frozen-lockfile
+	npx electron-forge package --platform=linux --arch=x64
+)
+
+BUILD_OUT="$REPO_DIR/static/out/Logseq-OG-linux-x64"
+if [ ! -x "$BUILD_OUT/Logseq-OG" ]; then
+	echo "Error: Expected built binary at $BUILD_OUT/Logseq-OG" >&2
+	exit 1
+fi
+
+if [ -e "$BUILD_OUT/chrome-sandbox" ]; then
+	chmod 0755 "$BUILD_OUT/chrome-sandbox"
+fi
+printf '%s\n' "$NEW_REV" >"$BUILD_OUT/.build-revision"
+
+if [ "$BUILD_ONLY" -eq 1 ]; then
+	echo "==> Build-only complete: $BUILD_OUT"
+	exit 0
+fi
+
+while is_app_running; do
+	echo "Logseq OG is currently running."
+	if [ -t 0 ]; then
+		read -r -p "Close it and press Enter to install (or Ctrl+C to abort)... " _
+	else
+		echo "Error: Logseq OG is running; cannot swap installation." >&2
+		exit 1
+	fi
+done
+
+echo "==> Installing to $INSTALL_DIR..."
+rm -rf "$STAGE_DIR" "$BACKUP_DIR"
+
+mv "$BUILD_OUT" "$STAGE_DIR"
+if [ -e "$INSTALL_DIR" ]; then
+	mv "$INSTALL_DIR" "$BACKUP_DIR"
+fi
+mv "$STAGE_DIR" "$INSTALL_DIR"
+rm -rf "$BACKUP_DIR"
+rm -rf "$REPO_DIR/static/out"
+
+echo "==> Refreshing icon..."
+if [ -f "$REPO_DIR/resources/icons/logseq.png" ]; then
+	mkdir -p "$ICON_DIR/512x512/apps"
+	cp "$REPO_DIR/resources/icons/logseq.png" "$ICON_DIR/512x512/apps/logseq-og.png"
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+	gtk-update-icon-cache -f -t "$ICON_DIR" >/dev/null 2>&1 || true
+fi
+
+echo "==> Update complete (version $APP_VERSION, commit ${NEW_REV:0:8})."

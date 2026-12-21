@@ -25,6 +25,7 @@ export PIP_CACHE_DIR="$XDG_CACHE_HOME/pip"
 export WGETRC="$XDG_CONFIG_HOME/wgetrc"
 export NPM_CONFIG_USERCONFIG="$XDG_CONFIG_HOME/npm/npmrc"
 export NPM_CONFIG_CACHE="$XDG_CACHE_HOME/npm"
+export RUFF_CACHE_DIR="$XDG_CACHE_HOME/ruff"
 
 export GITLIBS="$XDG_STATE_HOME/clojure/gitlibs"
 

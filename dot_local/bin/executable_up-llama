@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Updating llama.cpp ..."
+cd "$HOME/.local/gits/llama.cpp"
+
+if ! git pull; then
+  echo "Git pull failed. Aborting build." >&2
+  exit 1
+fi
+
+rm -rf build/
+cmake -B build -DGGML_VULKAN=ON
+cmake --build build --config Release -j 8
+
+echo "Done!"

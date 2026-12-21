@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Updating OrcaSlicer ..."
+cd "$HOME/.local/gits/OrcaSlicer"
+
+if ! git pull; then
+  echo "Git pull failed. Aborting build." >&2
+  exit 1
+fi
+
+git submodule update --init --recursive
+
+echo "Checking dependencies..."
+(
+  cd deps
+  cmake -B build -G Ninja
+  cmake --build build --config Release --target all -- -j8
+)
+
+echo "Configuring main project..."
+cmake -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
+  -G Ninja \
+  -DOPENVDB_PRINT="/fake/path"
+
+echo "Building OrcaSlicer..."
+cmake --build build --config Release --target all -- -j8
+
+echo "Done!"

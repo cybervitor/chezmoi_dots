@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly BASE_PATH="$HOME/Projects/CSTAF/sigtaf"
+readonly BACKEND_PATH="$BASE_PATH/sigtaf-backend"
+readonly FRONTEND_PATH="$BASE_PATH/sigtaf-frontend"
+
+KEEPALIVE_PID=""
+cleanup() {
+  if [[ -n "$KEEPALIVE_PID" ]]; then
+    kill "$KEEPALIVE_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
+parallel_update_repos() {
+  local projects=("$@")
+  if [[ ${#projects[@]} -eq 0 ]]; then
+    echo "Error: No projects provided." >&2
+    return 1
+  fi
+
+  local err_file
+  err_file="$(mktemp /tmp/sigtaf_errors.XXXXXX)"
+
+  echo "Starting concurrent updates..."
+  for repo in "${projects[@]}"; do
+    if [[ -d "$repo" ]]; then
+      (
+        if git -C "$repo" pull --ff-only >/dev/null; then
+          echo "Success: $(basename "$repo")"
+        else
+          echo "Err: $(basename "$repo") failed" >&2
+          echo "$repo" >>"$err_file"
+        fi
+      ) &
+    else
+      echo "Directory not found: $repo" >&2
+      echo "$repo" >>"$err_file"
+    fi
+  done
+  wait
+
+  if [[ -s "$err_file" ]]; then
+    rm -f "$err_file"
+    echo "There was an error updating the projects!" >&2
+    return 1
+  fi
+
+  rm -f "$err_file"
+  echo "All projects updated!"
+  return 0
+}
+
+sudo -v
+(
+  while true; do
+    sudo -n true
+    sleep 60
+    kill -0 "$$" 2>/dev/null || exit
+  done
+) 2>/dev/null &
+KEEPALIVE_PID=$!
+
+echo "Updating Backend and Frontend"
+parallel_update_repos "$BACKEND_PATH" "$FRONTEND_PATH"
+
+# Nudge Docker socket activation if daemon is not started on boot
+docker >/dev/null 2>&1 || true
+
+# Load NVM if npm is not already on PATH (standalone scripts don't inherit lazy_load_nvm aliases)
+if ! command -v npm >/dev/null 2>&1 && [[ -s "${NVM_DIR:-/usr/share/nvm}/nvm.sh" ]]; then
+  # shellcheck source=/dev/null
+  source "${NVM_DIR:-/usr/share/nvm}/nvm.sh"
+fi
+
+echo "Starting Frontend"
+cd "$FRONTEND_PATH"
+exec npm start

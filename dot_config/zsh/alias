@@ -48,18 +48,9 @@ alias edit-opencode="chezmoi edit /home/cybervitor/.config/opencode/opencode.jso
 alias adb='HOME="$XDG_DATA_HOME"/android adb'
 alias wget="wget --hsts-file=$XDG_DATA_HOME/wget-hsts"
 
-# Source Functions
+# Dev Database Defaults
 export MARIADB_USER="root" 	# THIS IS FOR DEV MACHINE ONLY, DONT WORRY
 export MARIADB_PASSWORD="sigtaf"
 
-source $ZDOTDIR/scripts/notebook
-source $ZDOTDIR/scripts/silent-update-grub
-source $ZDOTDIR/scripts/start-sigtaf
-source $ZDOTDIR/scripts/update-llama-cpp
-source $ZDOTDIR/scripts/update-odin
-source $ZDOTDIR/scripts/update-ols
-source $ZDOTDIR/scripts/update-opencode
-source $ZDOTDIR/scripts/update-orcaslicer
-
-# Function Alias
+# Docker Shortcuts
 alias sig-logs="docker logs -f sigtaf-backend"

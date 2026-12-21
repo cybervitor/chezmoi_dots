@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cur=$(opencode --version 2>/dev/null || true)
+cur=${cur##* }
+cur=${cur#v}
+
+new=$(curl -fsSL --max-time 5 https://opencode.ai/update/api/latest/cli/npm 2>/dev/null \
+  | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)
+
+if [[ -n "$new" && "$cur" != "$new" ]]; then
+  curl -fsSL https://opencode.ai/v2/install \
+    | sed 's|INSTALL_DIR=$HOME/.opencode/bin|INSTALL_DIR=$HOME/.local/bin|' \
+    | bash -s -- --version "$new" --no-modify-path
+  opencode service restart
+fi
+
+exec opencode "$@"

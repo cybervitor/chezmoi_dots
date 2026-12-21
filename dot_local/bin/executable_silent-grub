@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Generating GRUB configuration at /boot/grub/grub.cfg ..."
+sudo grub-mkconfig -o /boot/grub/grub.cfg
+
+echo "=> Silencing GRUB output..."
+sudo sed -i -E '/^[[:space:]]*echo[[:space:]]+'\''Loading /d' /boot/grub/grub.cfg
+
+echo "=> Done! Silent boot maintained."
