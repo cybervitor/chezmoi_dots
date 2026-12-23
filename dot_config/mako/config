@@ -4,7 +4,7 @@ actions=1
 default-timeout=5000
 
 # Format
-font=Fira Code 12
+font=Droid Sans Mono 12
 border-color=#002028
 border-size=2
 background-color=#002b36AA

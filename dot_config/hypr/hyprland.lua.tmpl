@@ -150,7 +150,6 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("xsettingsd")
     hl.exec_cmd("blueman-applet")
     hl.exec_cmd("udiskie -t")
-    hl.exec_cmd("eww daemon")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")
     {{- if .is_laptop }}
     hl.exec_cmd("solaar -w hide")
@@ -403,7 +402,6 @@ hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))    -- dwindle only
 
 
-hl.bind(mainMod .. " + O", hl.dsp.exec_cmd("eww open my_tasks --toggle"))
 hl.bind(mainMod .. " + SHIFT + CTRL + ALT + F", hl.dsp.window.fullscreen())
 
 -- Move focus with mainMod + arrow keys
@@ -492,13 +490,11 @@ hl.window_rule({
 })
 
 hl.window_rule({
-    name  = "force-tile-ganttproject",
-    match = { 
-        class = "^(java-lang-Thread)$",
-        title = "^(GanttProject)(.*)$",
-    },
-    move  = "20 monitor_h-120",
-    float = false,
+    name   = "float-xarchiver",
+    match  = { class = "^([Xx]archiver)$" },
+    float  = true,
+    center = true,
+    size   = "950 600",
 })
 
 hl.window_rule({

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo="$HOME/.local/gits/Jantt"
+
+if ! command -v npm >/dev/null 2>&1 && [[ -s "${NVM_DIR:-/usr/share/nvm}/nvm.sh" ]]; then
+  set +u
+  # shellcheck source=/dev/null
+  source "${NVM_DIR:-/usr/share/nvm}/nvm.sh"
+  set -u
+fi
+
+echo "Updating Jantt ..."
+cd "$repo"
+
+if ! git pull --ff-only; then
+  echo "Git pull failed. Aborting build." >&2
+  exit 1
+fi
+
+npm ci --engine-strict=false
+npm run build -w @jantt/core \
+  && npm run build -w @jantt/interop \
+  && npm run build -w @jantt/standalone \
+  && npm run build -w @jantt/cli
+
+echo "Done! $(node "$repo/cli/bin/jantt.js" --version)"

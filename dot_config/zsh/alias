@@ -4,10 +4,8 @@
 alias ls='ls --color=auto'
 alias grep='grep --color=auto'
 alias ll="eza -Gloha --no-permissions --color=always --color-scale=all --color-scale-mode=gradient --hyperlink --absolute=off"
-alias cat="bat"
-alias find='fd'
-alias du="dust"
-alias free="duf"
+alias ct="bat"
+alias fd='fd'
 alias nano="micro"
 alias top="btop"
 
@@ -27,8 +25,10 @@ alias front="cd ~/Projects/CSTAF/sigtaf/sigtaf-frontend"
 alias wiki="cd ~/Projects/CSTAF/handbook"
 alias pm='cd ~/Documents/Work/"Software Team Documentation"'
 alias es="cd ~/Projects/CSTAF/sigtaf/estatisticas"
+alias occ="cd ~/.config/opencode"
 
 # Quick opencode
+alias oc="opencode"
 alias oc-back="opencode /home/cybervitor/Projects/CSTAF/sigtaf/sigtaf-backend"
 alias oc-front="opencode /home/cybervitor/Projects/CSTAF/sigtaf/sigtaf-frontend"
 alias oc-config="opencode /home/cybervitor/.config/opencode"
@@ -42,7 +42,11 @@ alias edit-zenv='chezmoi edit $ZDOTDIR/.zshenv && chezmoi apply'
 alias edit-zprofile='chezmoi edit $ZDOTDIR/.zprofile && chezmoi apply'
 alias edit-keybinds-zterminal='chezmoi edit $ZDOTDIR/keybinds && chezmoi apply'
 alias edit-hypr-base="chezmoi edit $HYPRDIR/hyprland.lua && chezmoi apply"
-alias edit-opencode="chezmoi edit /home/cybervitor/.config/opencode/opencode.jsonc && chezmoi apply"
+
+# PhoneBox
+alias phonebox-start='nohup "$XDG_DATA_HOME/PhoneBox/app/PhoneBoxAgent" >/dev/null 2>&1 &!'
+alias phonebox-stop='pkill -x PhoneBoxAgent'
+alias phonebox-ui='xdg-open http://127.0.0.1:8767' 
 
 # Cleaning home directory
 alias adb='HOME="$XDG_DATA_HOME"/android adb'

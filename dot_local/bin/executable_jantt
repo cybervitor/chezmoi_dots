@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v node >/dev/null 2>&1 && [[ -s "${NVM_DIR:-/usr/share/nvm}/nvm.sh" ]]; then
+  set +u
+  # shellcheck source=/dev/null
+  source "${NVM_DIR:-/usr/share/nvm}/nvm.sh"
+  set -u
+fi
+
+exec node "$HOME/.local/gits/Jantt/cli/bin/jantt.js" "$@"
